@@ -1,9 +1,24 @@
-FROM ghcr.io/kwitsch/docker-buildimage:main AS build-env
+# syntax=docker/dockerfile:1
 
-ADD src .
-RUN gobuild.sh -o tinymacdns
+# Runs on the build machine and cross-compiles, so no emulation is needed.
+FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS build
+
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+
+COPY cmd ./cmd
+COPY internal ./internal
+
+ARG TARGETOS TARGETARCH TARGETVARIANT
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH GOARM=${TARGETVARIANT#v} \
+    go build -trimpath -ldflags="-s -w" -o /out/ ./cmd/...
 
 FROM scratch
-COPY --from=build-env /builddir/tinymacdns /tinymacdns
+
+COPY --from=build /out/tinymacdns /tinymacdns
+
+USER 65534:65534
+EXPOSE 53/udp 53/tcp
 
 ENTRYPOINT ["/tinymacdns"]
